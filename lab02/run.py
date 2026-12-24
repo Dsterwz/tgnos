@@ -142,6 +142,11 @@ EN_TEXT = (
 )
 
 
+def count_tokens(text: str, tokenizer=None) -> int:
+    tokenizer = tokenizer or AutoTokenizer.from_pretrained(QWEN_NAME)
+    return len(tokenizer.encode(text, add_special_tokens=False))
+
+
 def part2_tokens(fast: bool = False) -> dict:
     text = load_corpus()
     words = words_lower(text)
@@ -150,11 +155,8 @@ def part2_tokens(fast: bool = False) -> dict:
 
     tok = AutoTokenizer.from_pretrained(QWEN_NAME)
 
-    def count_tokens(s: str) -> int:
-        return len(tok.encode(s, add_special_tokens=False))
-
-    ru_tokens = count_tokens(ru_text)
-    en_tokens = count_tokens(EN_TEXT)
+    ru_tokens = count_tokens(ru_text, tok)
+    en_tokens = count_tokens(EN_TEXT, tok)
     ru_words = len(ru_slice)
     en_words = len(EN_TEXT.split())
     context = 4096
@@ -175,9 +177,9 @@ def part2_tokens(fast: bool = False) -> dict:
             "tokens_per_word": en_tokens / en_words,
             "words_in_context": context / (en_tokens / en_words),
         },
-        "example_ru": tok.convert_ids_to_tokens(
-            tok.encode(ru_text, add_special_tokens=False)
-        )[:60],
+        "example_ru": [ru_text[a:b] for a, b in tok(
+            ru_text, return_offsets_mapping=True
+        )["offset_mapping"][:60]],
     }
     (ARTIFACTS / "tokens_per_word.json").write_text(
         json.dumps(out, ensure_ascii=False, indent=2), encoding="utf-8"
