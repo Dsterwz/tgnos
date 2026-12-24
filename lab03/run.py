@@ -165,3 +165,53 @@ def train(stream, validation, steps, batch, interval, checkpoints):
             text, _ = generate(PROMPT, 60, 0.8)
             samples.append(dict(step=step, text=text))
     return curve, samples
+
+
+def main():
+    global model
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--fast", action="store_true")
+    parser.add_argument("--bpe", type=Path, default=BPE)
+    args = parser.parse_args()
+    ARTIFACTS.mkdir(exist_ok=True)
+    torch.manual_seed(SEED)
+    torch.set_num_threads(min(4, torch.get_num_threads()))
+    stream, validation = prepare(args.bpe)
+    model = Decoder(len(vocab)).to(DEVICE)
+    steps, batch, interval = (200, 16, 25) if args.fast else (2000, 32, 100)
+    checkpoints = [0, 50, 100, steps] if args.fast else [0, 100, 500, steps]
+    start = time.perf_counter()
+    curve, samples = train(stream, validation, steps, batch, interval, checkpoints)
+    minutes = (time.perf_counter() - start) / 60
+    config = dict(vocab_size=len(vocab), d_model=WIDTH, n_heads=HEADS,
+                  n_layers=LAYERS, d_ff=4 * WIDTH, context=CONTEXT,
+                  n_params=sum(p.numel() for p in model.parameters()),
+                  steps=steps, batch=batch, lr=0.001, seed=SEED,
+                  train_tokens=len(stream), val_tokens=len(validation),
+                  bpe_merges=len(ranks), train_minutes=minutes, device=DEVICE)
+    with (ARTIFACTS / "train_curve.csv").open("w", newline="") as f:
+        writer = csv.writer(f)
+        writer.writerow(["step", "train_loss", "val_loss"])
+        writer.writerows(curve)
+    runs = []
+    limit = 40 if args.fast else 80
+    for name, temp, p in [("greedy", 0, None), ("t0.7", 0.7, None),
+                          ("t1.5", 1.5, None), ("top_p0.9", 1.0, 0.9)]:
+        text, ids = generate(PROMPT, limit, temp, p)
+        runs.append(dict(name=name, temperature=temp, top_p=p, text=text,
+                         ids=ids, n_tokens=len(ids),
+                         loop_start=loop_start(ids) if temp == 0 else None))
+    outputs = {
+        "tiny_config": config,
+        "samples": dict(prompt=PROMPT, temperature=0.8, samples=samples),
+        "generation": dict(model="tiny", prompt=PROMPT,
+                           max_new_tokens=limit, runs=runs),
+    }
+    for name, data in outputs.items():
+        (ARTIFACTS / f"{name}.json").write_text(
+            json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8"
+        )
+
+
+if __name__ == "__main__":
+    main()
