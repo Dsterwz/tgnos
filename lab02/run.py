@@ -12,7 +12,7 @@ from pathlib import Path
 
 import numpy as np
 import torch
-from transformers import AutoTokenizer, AutoModel, AutoModelForCausalLM
+from transformers import AutoTokenizer, AutoModel
 
 HERE = Path(__file__).resolve().parent
 ARTIFACTS = HERE / "artifacts"
@@ -95,7 +95,11 @@ def part1_bpe(fast: bool = False) -> dict:
     num_merges = 200 if fast else 1500
     merges, vocab = train_bpe(words, num_merges, min_freq=2)
 
-    tokens_total = sum(len(apply_merges(w, merges)) for w in words)
+    # Для повторяющихся слов разбиение уже известно при обучении.
+    tokens_total = sum(
+        count * len(vocab[w] if w in vocab else apply_merges(w, merges))
+        for w, count in Counter(words).items()
+    )
     chars_total = sum(len(w) for w in words)
     examples = {
         w: apply_merges(w, merges)
@@ -116,8 +120,8 @@ def part1_bpe(fast: bool = False) -> dict:
             "tokens_bpe": tokens_total,
             "tokens_per_word": tokens_total / len(words),
             "compression_vs_chars": chars_total / tokens_total,
-            "examples": examples,
         },
+        "examples": examples,
     }
     (ARTIFACTS / "bpe.json").write_text(
         json.dumps(out, ensure_ascii=False, indent=2), encoding="utf-8"
@@ -141,7 +145,7 @@ EN_TEXT = (
 def part2_tokens(fast: bool = False) -> dict:
     text = load_corpus()
     words = words_lower(text)
-    ru_slice = words[499:600]
+    ru_slice = words[500:600]
     ru_text = " ".join(ru_slice)
 
     tok = AutoTokenizer.from_pretrained(QWEN_NAME)
@@ -254,8 +258,8 @@ def part3_search(fast: bool = False) -> dict:
         answer_ids.append(found)
 
     tok = AutoTokenizer.from_pretrained(QWEN_NAME)
-    model = AutoModelForCausalLM.from_pretrained(
-        QWEN_NAME, torch_dtype=torch.float32
+    model = AutoModel.from_pretrained(
+        QWEN_NAME, dtype=torch.float32
     )
     model.eval()
     emb = model.get_input_embeddings()
@@ -263,7 +267,7 @@ def part3_search(fast: bool = False) -> dict:
     def encode(texts):
         return tok(
             texts, return_tensors="pt", padding=True,
-            truncation=True, max_length=256,
+            truncation=True, max_length=512,
         )
 
     def vec_static(texts):
@@ -285,7 +289,7 @@ def part3_search(fast: bool = False) -> dict:
             for i in range(len(texts))
         ]
 
-    def batch(texts, fn, bs=16):
+    def batch(texts, fn, bs=4):
         res = []
         for i in range(0, len(texts), bs):
             res.extend(fn(texts[i:i + bs]))
@@ -296,6 +300,7 @@ def part3_search(fast: bool = False) -> dict:
     q_static = batch([q for q, _ in QUERIES], vec_static)
     q_contextual = batch([q for q, _ in QUERIES], vec_contextual)
 
+    del model, emb
     e5_tok = AutoTokenizer.from_pretrained(E5_NAME)
     e5_model = AutoModel.from_pretrained(E5_NAME)
     e5_model.eval()
@@ -338,7 +343,7 @@ def part3_search(fast: bool = False) -> dict:
         })
 
     recall = {k: v / len(QUERIES) for k, v in recall.items()}
-    out = {"k": 5, "queries": queries_out, "recall_at_k": recall}
+    out = {"n_paragraphs": len(paras), "k": 5, "queries": queries_out, "recall_at_k": recall}
     (ARTIFACTS / "search.json").write_text(
         json.dumps(out, ensure_ascii=False, indent=2), encoding="utf-8"
     )
@@ -353,20 +358,26 @@ def part4a_attention() -> dict:
 
     sentence = "Врач осмотрел пациента и сказал, что его анализы готовы."
     tok = AutoTokenizer.from_pretrained(QWEN_NAME)
-    model = AutoModelForCausalLM.from_pretrained(
-        QWEN_NAME, torch_dtype=torch.float32,
+    model = AutoModel.from_pretrained(
+        QWEN_NAME, dtype=torch.float32,
         attn_implementation="eager",
     )
     model.eval()
 
-    enc = tok(sentence, return_tensors="pt")
-    tokens = tok.convert_ids_to_tokens(enc["input_ids"][0])
+    enc = tok(sentence, return_tensors="pt", return_offsets_mapping=True)
+    offsets = enc.pop("offset_mapping")[0].tolist()
+    tokens = [sentence[start:end] for start, end in offsets]
     with torch.no_grad():
         out = model(**enc, output_attentions=True)
     attn = out.attentions
 
-    pronoun_pos = [i for i, t in enumerate(tokens) if "его" in t.lower()]
-    antecedent_pos = [i for i, t in enumerate(tokens) if "пациент" in t.lower()]
+    # Токен может включать пробел или только часть слова.
+    pronoun = sentence.index("его")
+    patient = sentence.index("пациента")
+    pronoun_pos = [i for i, (a, b) in enumerate(offsets)
+                   if a < pronoun + len("его") and b > pronoun]
+    antecedent_pos = [i for i, (a, b) in enumerate(offsets)
+                      if a < patient + len("пациента") and b > patient]
     if not pronoun_pos or not antecedent_pos:
         print("tokens:", tokens)
         raise RuntimeError("не нашли местоимение или антецедент")
@@ -416,15 +427,15 @@ def part4b_dilution(fast: bool = False) -> list[dict]:
     text = load_corpus()
 
     tok = AutoTokenizer.from_pretrained(QWEN_NAME)
-    model = AutoModelForCausalLM.from_pretrained(
-        QWEN_NAME, torch_dtype=torch.float32,
+    model = AutoModel.from_pretrained(
+        QWEN_NAME, dtype=torch.float32,
         attn_implementation="eager",
     )
     model.eval()
 
     instr_ids = tok.encode(INSTRUCTION + "\n", add_special_tokens=False)
     instr_len = len(instr_ids) - 1  # без первого токена (sink)
-    filler_ids = tok.encode(text, add_special_tokens=False)
+    filler_ids = tok.encode(text[:10000], add_special_tokens=False)
 
     rows = []
     for L in lengths:
@@ -451,6 +462,8 @@ def part4b_dilution(fast: bool = False) -> list[dict]:
             "sink", round(rows[-1]["sink_share"], 4),
         )
 
+        del out, attn, A, row
+
     with open(ARTIFACTS / "dilution.csv", "w", newline="", encoding="utf-8") as f:
         w = csv.DictWriter(
             f,
@@ -470,6 +483,8 @@ def main() -> None:
     args = ap.parse_args()
     ARTIFACTS.mkdir(exist_ok=True)
 
+    torch.manual_seed(42)
+    torch.set_num_threads(min(4, torch.get_num_threads()))
     t0 = time.time()
     part1_bpe(args.fast)
     print("part1", round(time.time() - t0, 1), "с")
