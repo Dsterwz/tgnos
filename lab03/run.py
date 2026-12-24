@@ -138,3 +138,30 @@ def loop_start(ids):
 def windows(stream, batch):
     starts = torch.randint(len(stream) - CONTEXT, (batch, 1), device=DEVICE)
     return stream[starts + torch.arange(CONTEXT + 1, device=DEVICE)]
+
+
+def train(stream, validation, steps, batch, interval, checkpoints):
+    optimizer = torch.optim.AdamW(model.parameters(), lr=0.001)
+    fixed = windows(validation, 20)
+    curve, samples, losses = [], [], []
+    for step in range(steps + 1):
+        data = windows(stream, batch)
+        with torch.set_grad_enabled(step > 0):
+            logits = model(data[:, :-1])
+            loss = F.cross_entropy(logits.transpose(1, 2), data[:, 1:])
+        if step:
+            optimizer.zero_grad(set_to_none=True)
+            loss.backward()
+            optimizer.step()
+        losses.append(loss.item())
+        if step % interval == 0:
+            with torch.no_grad():
+                scores = model(fixed[:, :-1])
+                val = F.cross_entropy(scores.transpose(1, 2), fixed[:, 1:])
+            curve.append((step, sum(losses) / len(losses), val.item()))
+            print(curve[-1], flush=True)
+            losses.clear()
+        if step in checkpoints:
+            text, _ = generate(PROMPT, 60, 0.8)
+            samples.append(dict(step=step, text=text))
+    return curve, samples
