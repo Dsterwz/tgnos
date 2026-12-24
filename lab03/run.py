@@ -123,3 +123,13 @@ def generate(prompt, max_new_tokens, temperature=1.0, top_p=None):
         ids.append(choice.item())
     text = "".join(vocab[i] for i in ids).replace("</w>", " ").strip()
     return text, ids[len(prefix):]
+
+
+def loop_start(ids):
+    seen = set()
+    for start in range(len(ids) - 3):
+        group = tuple(ids[start:start + 4])
+        if group in seen:
+            return start
+        seen.add(group)
+    return None
