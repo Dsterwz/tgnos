@@ -101,3 +101,25 @@ class Decoder(nn.Module):
             x = x + block.out(attention(block.norm1(x), block.qkv))
             x = x + block.ff(block.norm2(x))
         return self.head(x)
+
+
+@torch.no_grad()
+def generate(prompt, max_new_tokens, temperature=1.0, top_p=None):
+    prefix = [token_ids[t] for word in prompt.split() for t in tokenize(word)]
+    ids = prefix.copy()
+    for _ in range(max_new_tokens):
+        context = torch.tensor([ids[-CONTEXT:]], device=DEVICE)
+        logits = model(context)[0, -1]
+        if temperature == 0:
+            choice = logits.argmax()
+        else:
+            probs = F.softmax(logits / temperature, dim=-1)
+            if top_p is not None:
+                values, order = probs.sort(descending=True)
+                # Оставляем и токен, на котором сумма впервые достигает p.
+                values[values.cumsum(0) - values >= top_p] = 0
+                probs = torch.zeros_like(probs).scatter(0, order, values)
+            choice = torch.multinomial(probs, 1)
+        ids.append(choice.item())
+    text = "".join(vocab[i] for i in ids).replace("</w>", " ").strip()
+    return text, ids[len(prefix):]
