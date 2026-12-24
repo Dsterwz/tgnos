@@ -64,3 +64,14 @@ def prepare(bpe_path):
                      device=DEVICE)
         for part in (words[:split], words[split:])
     )
+
+
+def attention(x, qkv):
+    batch, length, width = x.shape
+    depth = width // HEADS
+    q, k, v = qkv(x).view(batch, length, 3, HEADS, depth).permute(2, 0, 3, 1, 4)
+    scores = q @ k.transpose(-2, -1) / depth ** 0.5
+    future = torch.ones(length, length, dtype=torch.bool, device=x.device).triu(1)
+    # После softmax будущие позиции получат нулевой вес.
+    weights = F.softmax(scores.masked_fill(future, -torch.inf), dim=-1)
+    return (weights @ v).transpose(1, 2).reshape(batch, length, width)
