@@ -133,3 +133,8 @@ def loop_start(ids):
             return start
         seen.add(group)
     return None
+
+
+def windows(stream, batch):
+    starts = torch.randint(len(stream) - CONTEXT, (batch, 1), device=DEVICE)
+    return stream[starts + torch.arange(CONTEXT + 1, device=DEVICE)]
