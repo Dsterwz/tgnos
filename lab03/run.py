@@ -44,3 +44,23 @@ def tokenize(word):
                 i += 1
         parts = result
     return tuple(parts)
+
+
+def prepare(bpe_path):
+    global ranks, vocab, token_ids
+    merges = json.loads(bpe_path.read_text(encoding="utf-8"))["merges"]
+    ranks = {tuple(pair): i for i, pair in enumerate(merges)}
+    tokenize.cache_clear()
+    if not CORPUS.exists():
+        urlretrieve(URL, CORPUS)
+    text = CORPUS.read_text(encoding="utf-8").lower().replace("ё", "е")
+    words = re.findall(r"[а-я]+(?:-[а-я]+)*", text)
+    split = len(words) * 9 // 10
+    alphabet = set("абвгдежзийклмнопрстуфхцчшщъыьэюя-")
+    vocab = sorted(alphabet | {"</w>"} | {a + b for a, b in merges})
+    token_ids = {token: i for i, token in enumerate(vocab)}
+    return tuple(
+        torch.tensor([token_ids[t] for w in part for t in tokenize(w)],
+                     device=DEVICE)
+        for part in (words[:split], words[split:])
+    )
