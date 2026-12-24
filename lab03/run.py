@@ -93,3 +93,11 @@ class Decoder(nn.Module):
             }) for _ in range(LAYERS)
         ])
         self.head = nn.Sequential(nn.LayerNorm(WIDTH), nn.Linear(WIDTH, size))
+
+    def forward(self, ids):
+        positions = torch.arange(ids.size(1), device=ids.device)
+        x = self.token(ids) + self.position(positions)
+        for block in self.blocks:
+            x = x + block.out(attention(block.norm1(x), block.qkv))
+            x = x + block.ff(block.norm2(x))
+        return self.head(x)
