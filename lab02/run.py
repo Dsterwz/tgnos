@@ -439,34 +439,38 @@ def part4b_dilution(fast: bool = False) -> list[dict]:
 
     instr_ids = tok.encode(INSTRUCTION + "\n", add_special_tokens=False)
     instr_len = len(instr_ids) - 1  # без первого токена (sink)
-    filler_ids = tok.encode(text[:10000], add_special_tokens=False)
-
+    # Сравниваем одни и те же восемь отрывков на всех длинах.
+    # Так отдельное слово в конце окна меньше влияет на среднее.
+    fragments = [
+        tok.encode(text[start:start + 10000], add_special_tokens=False)
+        for start in range(0, 80000, 10000)
+    ]
     rows = []
-    for L in lengths:
-        ids = torch.tensor([instr_ids + filler_ids[:L - len(instr_ids)]])
-        with torch.no_grad():
-            out = model(ids, output_attentions=True)
-        attn = out.attentions
-        last = ids.shape[1] - 1
+    for length in lengths:
         shares, sink = [], []
-        for A in attn:
-            row = A[0][:, last, :].mean(0).numpy()
-            shares.append(row[1:len(instr_ids)].sum())
-            sink.append(row[0])
+        for fragment in fragments:
+            ids = torch.tensor([instr_ids + fragment[:length - len(instr_ids)]])
+            assert ids.shape[1] == length
+            with torch.no_grad():
+                out = model(ids, output_attentions=True)
+            for attention in out.attentions:
+                row = attention[0, :, -1].mean(0)
+                shares.append(row[1:len(instr_ids)].sum().item())
+                sink.append(row[0].item())
+            del out, attention
         rows.append({
-            "context_len": L,
+            "context_len": length,
             "instruction_len": instr_len,
             "share_on_instruction": float(np.mean(shares)),
             "sink_share": float(np.mean(sink)),
-            "uniform_share": instr_len / L,
+            "uniform_share": instr_len / length,
         })
         print(
-            L, round(rows[-1]["share_on_instruction"], 4),
+            length, round(rows[-1]["share_on_instruction"], 4),
             "uniform", round(rows[-1]["uniform_share"], 4),
             "sink", round(rows[-1]["sink_share"], 4),
         )
 
-        del out, attn, A, row
 
     with open(ARTIFACTS / "dilution.csv", "w", newline="", encoding="utf-8") as f:
         w = csv.DictWriter(
