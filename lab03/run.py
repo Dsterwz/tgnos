@@ -75,3 +75,21 @@ def attention(x, qkv):
     # После softmax будущие позиции получат нулевой вес.
     weights = F.softmax(scores.masked_fill(future, -torch.inf), dim=-1)
     return (weights @ v).transpose(1, 2).reshape(batch, length, width)
+
+
+class Decoder(nn.Module):
+    def __init__(self, size):
+        super().__init__()
+        self.token = nn.Embedding(size, WIDTH)
+        self.position = nn.Embedding(CONTEXT, WIDTH)
+        self.blocks = nn.ModuleList([
+            nn.ModuleDict({
+                "norm1": nn.LayerNorm(WIDTH),
+                "qkv": nn.Linear(WIDTH, WIDTH * 3),
+                "out": nn.Linear(WIDTH, WIDTH),
+                "norm2": nn.LayerNorm(WIDTH),
+                "ff": nn.Sequential(nn.Linear(WIDTH, 4 * WIDTH), nn.GELU(),
+                                    nn.Linear(4 * WIDTH, WIDTH)),
+            }) for _ in range(LAYERS)
+        ])
+        self.head = nn.Sequential(nn.LayerNorm(WIDTH), nn.Linear(WIDTH, size))
