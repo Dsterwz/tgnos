@@ -241,6 +241,12 @@ def cos(a: np.ndarray, b: np.ndarray) -> float:
     return float(np.dot(a, b) / (np.linalg.norm(a) * np.linalg.norm(b) + 1e-12))
 
 
+def search(query, vectors, k=5):
+    """Индексы k ближайших к вектору запроса фрагментов."""
+    similarities = [cos(query, vector) for vector in vectors]
+    return np.argsort(similarities)[::-1][:k].tolist()
+
+
 def part3_search(fast: bool = False) -> dict:
     text = load_corpus()
     max_paras = 60 if fast else 500
@@ -323,18 +329,14 @@ def part3_search(fast: bool = False) -> dict:
     para_e5 = batch(["passage: " + p for p in paras], e5_embed)
     q_e5 = batch(["query: " + q for q, _ in QUERIES], e5_embed)
 
-    def topk(qv, pvs, k=5):
-        sims = [cos(qv, pv) for pv in pvs]
-        return [int(i) for i in np.argsort(sims)[::-1][:k]]
-
     recall = {"static": 0, "contextual": 0, "e5": 0}
     queries_out = []
     for qi, (q, phrase) in enumerate(QUERIES):
         ans = answer_ids[qi]
         top = {
-            "static": topk(q_static[qi], para_static),
-            "contextual": topk(q_contextual[qi], para_contextual),
-            "e5": topk(q_e5[qi], para_e5),
+            "static": search(q_static[qi], para_static),
+            "contextual": search(q_contextual[qi], para_contextual),
+            "e5": search(q_e5[qi], para_e5),
         }
         for name in recall:
             if ans is not None and ans in top[name]:
