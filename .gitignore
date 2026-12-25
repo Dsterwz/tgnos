@@ -25,3 +25,10 @@ part-time/lectures/*/*.pptx
 
 # инструменты лектора и ассистента, см. tools/README.md
 tools/
+
+lab05/data/
+lab06/data/
+lab06/models/
+.env
+.pytest_cache/
+*.gguf
