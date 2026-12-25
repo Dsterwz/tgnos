@@ -52,3 +52,29 @@ def start_server(server, path):
         process.terminate()
         process.wait()
         raise
+
+
+def complete(message, process):
+    payload = dict(prompt=message, n_predict=64, temperature=0,
+                   stream=True, cache_prompt=False)
+    rss = process.memory_info().rss
+    parts = []
+    first = None
+    start = time.perf_counter()
+    with requests.post(HOST + "/completion", json=payload, stream=True,
+                       timeout=180) as response:
+        response.raise_for_status()
+        for line in response.iter_lines(chunk_size=1):
+            if not line.startswith(b"data:"):
+                continue
+            data = line[5:].strip()
+            if data == b"[DONE]":
+                break
+            piece = json.loads(data).get("content", "")
+            if piece and first is None:
+                first = time.perf_counter() - start
+            parts.append(piece)
+            rss = max(rss, process.memory_info().rss)
+    if first is None:
+        raise ValueError("Сервер не вернул текст")
+    return "".join(parts), first, time.perf_counter() - start, rss
