@@ -100,3 +100,22 @@ def parse(raw):
 def normalize(answer):
     return "".join(c for c in (answer or "").lower().replace("ё", "е")
                    if c.isalnum())
+
+
+def prompt(tok, question, fragments):
+    system = ("Ответь на вопрос по материалам курса. Ответ короткий, "
+              "только число или название. Выведи одну строку JSON "
+              '{"answer":"ответ","source":null}. Если точных сведений нет, '
+              'верни {"answer":"нет данных","source":null}. ')
+    if fragments:
+        system += ("Используй только фрагменты ниже. Скопируй ответ дословно. "
+                   "В source укажи номер фрагмента с ответом.")
+    else:
+        system += "Поле source всегда null."
+    context = "".join(f"[{i}] {c['heading']}\n{c['text']}\n\n"
+                      for i, c in enumerate(fragments, 1))
+    messages = [dict(role="system", content=system),
+                dict(role="user", content=context + "Вопрос: " + question)]
+    return tok.apply_chat_template(messages, tokenize=False,
+                                   add_generation_prompt=True,
+                                   enable_thinking=False)
