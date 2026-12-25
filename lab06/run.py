@@ -78,3 +78,26 @@ def complete(message, process):
     if first is None:
         raise ValueError("Сервер не вернул текст")
     return "".join(parts), first, time.perf_counter() - start, rss
+
+
+def summarize(rows, questions):
+    samples = [row for row in rows if not row["warmup"]]
+    times = sorted(row["total_sec"] for row in samples)
+    first = [row["ttft_sec"] for row in samples]
+    tokens = sum(row["output_tokens"] for row in samples)
+    results = [outcome(questions[row["id"]], row["answer"]) for row in samples]
+    n = len(samples)
+    known = sum(questions[row["id"]]["answerable"] for row in samples)
+    return dict(
+        n_requests=n, ttft_mean=mean(first), total_mean=mean(times),
+        total_p95=times[math.ceil(0.95 * n) - 1],
+        tokens_per_second=tokens / (sum(times) - sum(first)),
+        prompt_tokens_mean=mean(row["prompt_tokens"] for row in samples),
+        output_tokens_total=tokens,
+        refusal_rate=sum("нетданных" in normalize(r["answer"]) for r in samples) / n,
+        correct=results.count("correct") / known,
+        fabricated=results.count("fabricated") / n,
+        refusal_correct=results.count("refusal_correct") / (n - known),
+        refusal_wrong=results.count("refusal_wrong") / known,
+        invalid=sum(r["answer"] is None for r in samples),
+    )
