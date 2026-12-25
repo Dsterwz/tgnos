@@ -48,3 +48,17 @@ def split_documents(documents):
                                    heading=heading, text=block)
                     chunks.append(current)
     return chunks
+
+
+@torch.no_grad()
+def embed(texts):
+    tokenizer = AutoTokenizer.from_pretrained(ENCODER)
+    encoder = AutoModel.from_pretrained(ENCODER).to(DEVICE).eval()
+    vectors = []
+    for i in range(0, len(texts), 8):
+        batch = tokenizer(texts[i:i + 8], padding=True, truncation=True,
+                          max_length=512, return_tensors="pt").to(DEVICE)
+        hidden = encoder(**batch).last_hidden_state
+        vectors.extend(mean_pool(h, mask)
+                       for h, mask in zip(hidden, batch.attention_mask))
+    return vectors
