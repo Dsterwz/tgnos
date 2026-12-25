@@ -65,3 +65,26 @@ def metrics(labels, predictions):
 def parse_rating(text):
     match = re.search(r"(?<!\d)[1-5](?!\d)", text)
     return int(match.group()) if match else 0
+
+
+@torch.inference_mode()
+def evaluate(model, tok, texts, labels, examples=()):
+    start = time.perf_counter()
+    process = psutil.Process()
+    raw, lengths = [], []
+    peak = 0
+    for text in texts:
+        message = prompt(tok, text, examples)
+        batch = tok(message, add_special_tokens=False,
+                    return_tensors="pt").to(DEVICE)
+        length = batch.input_ids.shape[1]
+        lengths.append(length)
+        result = model.generate(**batch, do_sample=False, max_new_tokens=3)
+        raw.append(tok.decode(result[0, length:], skip_special_tokens=True))
+        peak = max(peak, process.memory_info().rss)
+    elapsed = time.perf_counter() - start
+    predictions = [parse_rating(answer) for answer in raw]
+    stats = metrics(labels, predictions)
+    stats.update(sec_per_example=elapsed / len(texts), peak_memory_gb=peak / 1e9,
+                 prompt_tokens=sum(lengths) / len(texts))
+    return predictions, raw, stats
