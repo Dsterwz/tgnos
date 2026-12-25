@@ -62,3 +62,21 @@ def embed(texts):
         vectors.extend(mean_pool(h, mask)
                        for h, mask in zip(hidden, batch.attention_mask))
     return vectors
+
+
+def retrieve(chunks, questions, k=5):
+    passages = [f"passage: {c['heading']}\n{c['text']}" for c in chunks]
+    vectors = embed(passages + ["query: " + q["question"] for q in questions])
+    index = vectors[:len(chunks)]
+    rows, hits = [], []
+    for q, vector in zip(questions, vectors[len(chunks):]):
+        top = nearest(vector, index, k)
+        scores = [cos(vector, index[i]) for i in top]
+        hit = None
+        if q["answerable"]:
+            phrase = " ".join(q["evidence"].split())
+            hit = any(phrase in " ".join(chunks[i]["text"].split()) for i in top)
+            hits.append(hit)
+        rows.append(dict(id=q["id"], top=top, scores=scores, hit=hit))
+    return dict(encoder=ENCODER, k=k, questions=rows,
+                hit_rate=sum(hits) / max(1, len(hits)))
