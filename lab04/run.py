@@ -88,3 +88,51 @@ def evaluate(model, tok, texts, labels, examples=()):
     stats.update(sec_per_example=elapsed / len(texts), peak_memory_gb=peak / 1e9,
                  prompt_tokens=sum(lengths) / len(texts))
     return predictions, raw, stats
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--fast", action="store_true")
+    parser.add_argument("--data")
+    args = parser.parse_args()
+    torch.manual_seed(SEED)
+    torch.set_num_threads(min(4, torch.get_num_threads()))
+    data = reviews(args.data)
+    examples = balanced(data["validation"], 1)
+    n = 24 if args.fast else 1000
+    test = data["test"][:n]
+    labels = [x + 1 for x in test["label"]]
+    tok = AutoTokenizer.from_pretrained(MODEL)
+    model = AutoModelForCausalLM.from_pretrained(
+        MODEL, dtype=torch.float32
+    ).to(DEVICE).eval()
+    rows = [dict(idx=i, label=y) for i, y in enumerate(labels)]
+    modes = {}
+    report = dict(model=MODEL, dataset=DATASET, fast=args.fast, device=DEVICE,
+                  n_test=n, modes=modes,
+                  class_counts={i: labels.count(i) for i in range(1, 6)})
+    ART.mkdir(exist_ok=True)
+    for mode in ("zero_shot", "few_shot", "adapter"):
+        if mode == "adapter":
+            if not (ART / "adapter/adapter_config.json").exists():
+                report["adapter_missing"] = True
+                break
+            from peft import PeftModel
+            model = PeftModel.from_pretrained(model, ART / "adapter").eval()
+        pred, raw, modes[mode] = evaluate(
+            model, tok, test["text"], labels,
+            examples if mode == "few_shot" else (),
+        )
+        print(mode, modes[mode], flush=True)
+        for row, answer, rating in zip(rows, raw, pred):
+            row[mode] = rating or ""
+            row["raw_" + mode] = answer
+    with (ART / "predictions.csv").open("w", encoding="utf-8", newline="") as f:
+        writer = csv.DictWriter(f, fieldnames=list(rows[0]))
+        writer.writeheader()
+        writer.writerows(rows)
+    (ART / "metrics.json").write_text(json.dumps(report, indent=2), "utf-8")
+
+
+if __name__ == "__main__":
+    main()
