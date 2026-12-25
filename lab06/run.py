@@ -45,7 +45,9 @@ def start_server(server, path):
                 if requests.get(HOST + "/health", timeout=1).status_code == 200:
                     return process
             except requests.RequestException:
-                pass
+                # Соединение ещё не установлено.
+                time.sleep(0.5)
+                continue
             time.sleep(0.5)
         raise TimeoutError("Сервер не готов")
     except BaseException:
@@ -101,3 +103,66 @@ def summarize(rows, questions):
         refusal_wrong=results.count("refusal_wrong") / known,
         invalid=sum(r["answer"] is None for r in samples),
     )
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--fast", action="store_true")
+    parser.add_argument("--server", default=os.getenv("LAB_SERVER", "llama-server"))
+    args = parser.parse_args()
+    ART.mkdir(exist_ok=True)
+    questions = load("questions.json")
+    by_id = {q["id"]: q for q in questions}
+    if args.fast:
+        report = json.loads(METRICS.read_text(encoding="utf-8"))
+    else:
+        if not shutil.which(args.server):
+            parser.error("Укажите путь к llama-server через --server")
+        version = subprocess.run([args.server, "--version"], capture_output=True,
+                                 text=True, check=True)
+        report = dict(model=MODEL, encoder=ENCODER, k=5, ctx_size=4096,
+                      server=(version.stdout + version.stderr).strip(),
+                      n_questions=len(questions), variants={})
+        tok = AutoTokenizer.from_pretrained(MODEL)
+        chunks = split_documents(load("corpus.json")["documents"])
+        results = retrieve(chunks, questions)["questions"]
+        pending = JOURNAL.with_suffix(".tmp")
+        with pending.open("w", encoding="utf-8") as journal:
+            for variant in VARIANTS:
+                path = HERE / "models" / f"qwen3-0.6b-{variant}.gguf"
+                child = start_server(args.server, path)
+                try:
+                    process = psutil.Process(child.pid)
+                    peak = 0
+                    for i, result in enumerate([results[0]] + results):
+                        q = by_id[result["id"]]
+                        docs = [chunks[j] for j in result["top"]]
+                        message = prompt(tok, q["question"], docs)
+                        started = datetime.now().astimezone().isoformat()
+                        raw, first, total, rss = complete(message, process)
+                        peak = max(peak, rss)
+                        answer, source = parse(raw)
+                        row = dict(variant=variant, id=q["id"], warmup=i == 0,
+                                   started=started, top=result["top"],
+                                   scores=result["scores"], ttft_sec=first,
+                                   total_sec=total, raw=raw, answer=answer,
+                                   source=source, prompt_tokens=count_tokens(message, tok),
+                                   output_tokens=count_tokens(raw, tok))
+                        print(json.dumps(row, ensure_ascii=False), file=journal, flush=True)
+                    report["variants"][variant] = dict(
+                        file=path.name, file_bytes=path.stat().st_size, rss_bytes=peak
+                    )
+                    print(variant, peak, flush=True)
+                finally:
+                    child.terminate()
+                    child.wait()
+        pending.replace(JOURNAL)
+    rows = [json.loads(line) for line in JOURNAL.read_text(encoding="utf-8").splitlines()]
+    for variant in VARIANTS:
+        group = [row for row in rows if row["variant"] == variant]
+        report["variants"][variant].update(summarize(group, by_id))
+    METRICS.write_text(json.dumps(report, indent=2), encoding="utf-8")
+
+
+if __name__ == "__main__":
+    main()
