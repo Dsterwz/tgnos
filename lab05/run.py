@@ -140,3 +140,16 @@ def outcome(q, answer):
     if q["answerable"] and any(normalize(a) in value for a in q["answers"]):
         return "correct"
     return "fabricated"
+
+
+def verify(model, tok, question, fragments, answer, source):
+    first = normalize(answer)
+    if not answer or "нетданных" in first:
+        return "", "", 0, 0
+    if not source or not 1 <= source <= len(fragments):
+        return "нет", "", 0, 0
+    raw, tokens, seconds = ask(model, tok, question, [fragments[source - 1]])
+    second = normalize(parse(raw)[0])
+    agrees = (first and second and "нетданных" not in second
+              and (first in second or second in first))
+    return "да" if agrees else "нет", raw, tokens, seconds
