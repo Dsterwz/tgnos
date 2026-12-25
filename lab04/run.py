@@ -23,3 +23,13 @@ SEED = 42
 def reviews(path=None):
     path = path or os.getenv("LAB_DATA")
     return load_from_disk(path) if path else load_dataset(DATASET)
+
+
+def balanced(split, count):
+    rng = random.Random(SEED)
+    groups = [[] for _ in range(5)]
+    for i, label in enumerate(split["label"]):
+        groups[label].append(i)
+    indices = [i for group in groups for i in rng.sample(group, count)]
+    rng.shuffle(indices)
+    return [(split[i]["text"], split[i]["label"] + 1) for i in indices]
