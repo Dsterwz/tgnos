@@ -104,7 +104,7 @@ def normalize(answer):
 
 def prompt(tok, question, fragments):
     system = ("Ответь на вопрос по материалам курса. Ответ короткий, "
-              "только число или название. Выведи одну строку JSON "
+              "сохрани единицы измерения и порядок величины. Выведи одну строку JSON "
               '{"answer":"ответ","source":null}. Если точных сведений нет, '
               'верни {"answer":"нет данных","source":null}. ')
     if fragments:
@@ -226,3 +226,4 @@ def main():
 
 if __name__ == "__main__":
     main()
+
