@@ -80,3 +80,18 @@ def retrieve(chunks, questions, k=5):
         rows.append(dict(id=q["id"], top=top, scores=scores, hit=hit))
     return dict(encoder=ENCODER, k=k, questions=rows,
                 hit_rate=sum(hits) / max(1, len(hits)))
+
+
+def parse(raw):
+    match = re.search(r"\{.*?\}", raw, re.S)
+    if not match:
+        return None, None
+    try:
+        data = json.loads(match.group())
+    except json.JSONDecodeError:
+        return None, None
+    value = data.get("answer")
+    if type(value) not in (str, int, float) or not str(value).strip():
+        return None, None
+    source = data.get("source")
+    return str(value).strip(), source if type(source) is int else None
