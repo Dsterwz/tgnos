@@ -95,3 +95,8 @@ def parse(raw):
         return None, None
     source = data.get("source")
     return str(value).strip(), source if type(source) is int else None
+
+
+def normalize(answer):
+    return "".join(c for c in (answer or "").lower().replace("ё", "е")
+                   if c.isalnum())
