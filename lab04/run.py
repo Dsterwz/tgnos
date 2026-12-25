@@ -60,3 +60,8 @@ def metrics(labels, predictions):
                 f1_per_class=dict(enumerate(scores.tolist(), 1)),
                 mae_stars=sum(errors) / len(errors) if errors else None,
                 invalid=n - len(errors), invalid_rate=1 - len(errors) / n)
+
+
+def parse_rating(text):
+    match = re.search(r"(?<!\d)[1-5](?!\d)", text)
+    return int(match.group()) if match else 0
