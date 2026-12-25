@@ -119,3 +119,15 @@ def prompt(tok, question, fragments):
     return tok.apply_chat_template(messages, tokenize=False,
                                    add_generation_prompt=True,
                                    enable_thinking=False)
+
+
+@torch.inference_mode()
+def ask(model, tok, question, fragments):
+    start = time.perf_counter()
+    message = prompt(tok, question, fragments)
+    length = count_tokens(message, tok)
+    inputs = tok(message, add_special_tokens=False,
+                 return_tensors="pt").to(DEVICE)
+    ids = model.generate(**inputs, max_new_tokens=64, do_sample=False)
+    raw = tok.decode(ids[0, length:], skip_special_tokens=True)
+    return raw, length, time.perf_counter() - start
