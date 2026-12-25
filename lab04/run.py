@@ -47,3 +47,16 @@ def prompt(tokenizer, review, examples=()):
         messages, tokenize=False, add_generation_prompt=True,
         enable_thinking=False,
     )
+
+
+def metrics(labels, predictions):
+    from sklearn.metrics import f1_score
+
+    scores = f1_score(labels, predictions, labels=[1, 2, 3, 4, 5],
+                      average=None, zero_division=0)
+    errors = [abs(y - p) for y, p in zip(labels, predictions) if p]
+    n = len(labels)
+    return dict(accuracy=errors.count(0) / n, f1_macro=float(scores.mean()),
+                f1_per_class=dict(enumerate(scores.tolist(), 1)),
+                mae_stars=sum(errors) / len(errors) if errors else None,
+                invalid=n - len(errors), invalid_rate=1 - len(errors) / n)
