@@ -131,3 +131,12 @@ def ask(model, tok, question, fragments):
     ids = model.generate(**inputs, max_new_tokens=64, do_sample=False)
     raw = tok.decode(ids[0, length:], skip_special_tokens=True)
     return raw, length, time.perf_counter() - start
+
+
+def outcome(q, answer):
+    value = normalize(answer)
+    if "нетданных" in value:
+        return "refusal_wrong" if q["answerable"] else "refusal_correct"
+    if q["answerable"] and any(normalize(a) in value for a in q["answers"]):
+        return "correct"
+    return "fabricated"
