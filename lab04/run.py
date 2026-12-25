@@ -33,3 +33,17 @@ def balanced(split, count):
     indices = [i for group in groups for i in rng.sample(group, count)]
     rng.shuffle(indices)
     return [(split[i]["text"], split[i]["label"] + 1) for i in indices]
+
+
+def prompt(tokenizer, review, examples=()):
+    system = ("Определи оценку автора отзыва от 1 до 5 звёзд. "
+              "1 — очень плохо, 5 — отлично. Ответь одной цифрой.")
+    messages = [dict(role="system", content=system)]
+    for text, rating in examples:
+        messages.append(dict(role="user", content=text))
+        messages.append(dict(role="assistant", content=str(rating)))
+    messages.append(dict(role="user", content=review))
+    return tokenizer.apply_chat_template(
+        messages, tokenize=False, add_generation_prompt=True,
+        enable_thinking=False,
+    )
