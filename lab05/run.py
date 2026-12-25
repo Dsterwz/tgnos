@@ -28,3 +28,23 @@ def load(name):
         path.parent.mkdir(exist_ok=True)
         urlretrieve(URL + name, path)
     return json.loads(path.read_text(encoding="utf-8"))
+
+
+def split_documents(documents):
+    chunks = []
+    for doc in documents:
+        heading = ""
+        current = None
+        for block in re.split(r"\n\s*\n", doc["text"].strip()):
+            block = block.strip()
+            if block.startswith("#"):
+                heading = block.lstrip("# ").strip()
+                current = None
+            elif block:
+                if current and len(current["text"].split()) + len(block.split()) <= 120:
+                    current["text"] += "\n\n" + block
+                else:
+                    current = dict(id=len(chunks), doc=doc["doc"],
+                                   heading=heading, text=block)
+                    chunks.append(current)
+    return chunks
