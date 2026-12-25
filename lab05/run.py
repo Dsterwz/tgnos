@@ -153,3 +153,76 @@ def verify(model, tok, question, fragments, answer, source):
     agrees = (first and second and "нетданных" not in second
               and (first in second or second in first))
     return "да" if agrees else "нет", raw, tokens, seconds
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--fast", action="store_true")
+    fast = parser.parse_args().fast
+    torch.manual_seed(42)
+    torch.set_num_threads(min(4, torch.get_num_threads()))
+    ART.mkdir(exist_ok=True)
+    questions = load("questions.json")[:10 if fast else None]
+    chunks = split_documents(load("corpus.json")["documents"])
+    retrieval = retrieve(chunks, questions)
+    tok = AutoTokenizer.from_pretrained(MODEL)
+    model = AutoModelForCausalLM.from_pretrained(
+        MODEL, dtype=torch.float32
+    ).to(DEVICE).eval()
+    rows = []
+    costs = {key: [] for key in ("no_search", "rag", "rag_verified")}
+    for q, result in zip(questions, retrieval["questions"]):
+        fragments = [chunks[i] for i in result["top"]]
+        text = q["question"]
+        raw0, n0, t0 = ask(model, tok, text, [])
+        raw, n, t = ask(model, tok, text, fragments)
+        answer, source = parse(raw)
+        verdict, check, extra, delay = verify(
+            model, tok, text, fragments, answer, source
+        )
+        costs["no_search"].append((n0, t0))
+        costs["rag"].append((n, t))
+        costs["rag_verified"].append((n + extra, t + delay))
+        rows.append(dict(id=q["id"], answerable=int(q["answerable"]),
+                         no_search=parse(raw0)[0], rag=answer, rag_source=source,
+                         verdict=verdict, raw_no_search=raw0, raw_rag=raw,
+                         raw_verifier=check,
+                         rag_verified="нет данных" if verdict == "нет" else answer))
+        print(q["id"], answer, verdict, flush=True)
+
+    total = len(rows)
+    known = sum(row["answerable"] for row in rows)
+    modes = {}
+    for mode, times in costs.items():
+        results = [outcome(q, row[mode]) for q, row in zip(questions, rows)]
+        modes[mode] = dict(
+            correct=results.count("correct") / known,
+            fabricated=results.count("fabricated") / total,
+            refusal_correct=results.count("refusal_correct") / (total - known),
+            refusal_wrong=results.count("refusal_wrong") / known,
+            invalid=sum(not row[mode] for row in rows),
+            prompt_tokens=sum(n for n, t in times) / total,
+            sec_per_question=sum(t for n, t in times) / total,
+        )
+    checks = [(r["verdict"] == "нет", outcome(q, r["rag"]) == "fabricated")
+              for q, r in zip(questions, rows) if r["verdict"]]
+    flagged = sum(flag for flag, bad in checks)
+    errors = sum(bad for flag, bad in checks)
+    caught = sum(flag and bad for flag, bad in checks)
+    verifier = dict(checked=len(checks), flagged=flagged,
+                    precision=caught / max(1, flagged), recall=caught / max(1, errors))
+    report = dict(model=MODEL, encoder=ENCODER, k=5, fast=fast, device=DEVICE,
+                  n_questions=total, n_chunks=len(chunks), n_unanswerable=total-known,
+                  modes=modes, verifier=verifier)
+    with (ART / "answers.csv").open("w", newline="", encoding="utf-8") as f:
+        writer = csv.DictWriter(f, fieldnames=list(rows[0]))
+        writer.writeheader()
+        writer.writerows(rows)
+    for name, value in [("chunks", chunks), ("retrieval", retrieval), ("metrics", report)]:
+        (ART / f"{name}.json").write_text(
+            json.dumps(value, ensure_ascii=False, indent=2), encoding="utf-8"
+        )
+
+
+if __name__ == "__main__":
+    main()
