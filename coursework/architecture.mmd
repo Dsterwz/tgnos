@@ -1,0 +1,7 @@
+flowchart LR
+ B[Браузер] -->|HTTP| U[Nginx UI]
+ U -->|REST JSON| A[FastAPI]
+ A -->|Python| M[E5 CPU]
+ A -->|SQL| S[(SQLite)]
+ E[Оценка] -->|Python| M
+ E -->|FileStore| F[MLflow]
