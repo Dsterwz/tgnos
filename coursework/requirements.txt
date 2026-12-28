@@ -1,0 +1,5 @@
+fastapi==0.162.5
+uvicorn==0.54.0
+transformers==5.20.2
+torch==2.14.1
+mlflow-skinny==2.22.2
